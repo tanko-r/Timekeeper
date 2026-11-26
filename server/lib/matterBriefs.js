@@ -8,6 +8,7 @@ const TITLES = ['Matter','Documents','People','Latest status','Open issues','Rec
 const SECTION_LIMITS = {overview:2,documents:4,people:6,current_status:3,open_issues:4,recent_developments:3,uncertainties:3};
 const SECTION_PURPOSE = {overview:'One or two short descriptions of the transaction or representation, not a list of work performed. Identify the actual transaction and subject from the matter records. Do not invent the type of project.',documents:'Names and purposes of important documents, not activity summaries.',people:'Named participants and only supported roles; describe subject of contact when role is unknown.',current_status:'Latest recorded state of negotiations or documents, tied to the latest evidence. No assumptions that discussed work was completed.',open_issues:'Specific unresolved questions, qualified as last recorded or inferred when appropriate.',recent_developments:'Up to three concise developments from the most recent dated entries.',uncertainties:'Ambiguities or important information not established by the records.'};
 const LEASE_MS = 10 * 60_000;
+const NIGHTLY_ATTEMPTS = 3; // failed passes per night before waiting for the next night
 const CHUNK_CHARS = 6000;
 const PROMPT_VERSION = 3;
 const DEFAULT_MODEL = 'qwen3.6-35b:latest';
@@ -208,5 +209,11 @@ export async function runMatterBriefJobs(deps){
  const task=startMatterBriefPass(deps,{mode,throughDate,...(mode==='nightly'?{fromDate:state.lastNightlyDate||throughDate,changedSince}:{} )});
  if(!task)return;
  const result=await task.promise;const current=getSetting(deps.db,'matterBriefsState')||{};const finished=deps.clock?.()||new Date();
- setSetting(deps.db,'matterBriefsState',{...current,...(result.status==='complete'?{lastNightlyDate:throughDate,lastSuccessAt:now.toISOString(),retryAfter:null}:{retryAfter:new Date(finished.getTime()+15*60_000).toISOString()})});
+ if(result.status==='complete'){setSetting(deps.db,'matterBriefsState',{...current,lastNightlyDate:throughDate,lastSuccessAt:now.toISOString(),retryAfter:null,failedPasses:0,failedFor:null});return;}
+ // Retry 15 minutes after a failed pass, but only a few times per night; then
+ // wait for the next night's run so one stuck matter cannot load the model all day.
+ const failedPasses=(current.failedFor===throughDate?current.failedPasses||0:0)+1;
+ let retry=new Date(finished.getTime()+15*60_000);
+ if(failedPasses>=NIGHTLY_ATTEMPTS){retry=new Date(finished);retry.setDate(retry.getDate()+1);retry.setHours(cfg.hour,0,0,0);}
+ setSetting(deps.db,'matterBriefsState',{...current,retryAfter:retry.toISOString(),failedPasses,failedFor:throughDate});
 }
