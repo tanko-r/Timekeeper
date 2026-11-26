@@ -68,6 +68,22 @@ function loadSources(db,matterId,throughDate){
 }
 function identity(db,id){return db.prepare('SELECT m.id,m.cm_number,m.short_name,c.name AS client_name FROM matters m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?').get(id);}
 function sourcesUnchanged(before,after){const current=new Map(after.map(s=>[s.id,s]));return before.every(s=>JSON.stringify(s)===JSON.stringify(current.get(s.id)));}
+// Last resort once the model's own correction repeats a person-citation error:
+// cite an entry that names the person (the claim becomes inferred), or drop the
+// claim when no entry names them or it already has three citations.
+export function repairPersonCitations(brief,violations){
+ if(!brief||typeof brief!=='object')return null;
+ const out=structuredClone(brief);
+ for(const v of violations){
+  const items=out[v.section];if(!Array.isArray(items))return null;
+  const i=items.findIndex(x=>x&&x.text===v.claim);if(i<0)continue;
+  const ids=Array.isArray(items[i].source_entry_ids)?items[i].source_entry_ids:[];
+  const extra=v.eligible_entry_ids.filter(id=>!ids.includes(id)).at(-1);
+  if(extra!==undefined&&ids.length<3)items[i]={...items[i],kind:'inferred',source_entry_ids:[...ids,extra]};
+  else items.splice(i,1);
+ }
+ return out;
+}
 export function getMatterBrief(db,matterId){
  const row=db.prepare('SELECT * FROM matter_briefs WHERE matter_id=?').get(matterId);
  if(!row)return null;
@@ -127,7 +143,10 @@ async function updateMatter(deps,matterId,throughDate,cfg,runId){
   for(let attempt=0;attempt<2;attempt++){
    let generated;
    try{generated=await generateBrief(deps,input,cfg);nextBrief=validateBrief(generated,seen);break;}
-   catch(e){if(attempt===1||e.name==='TimeoutError'||e.name==='AbortError'||/^Brief model HTTP/.test(e.message))throw e;input.rejected=generated;input.feedback=e.feedback||e.message+' Produce a shorter, synthesized matter brief with correct source IDs, not billing-entry paraphrases.';}
+   catch(e){
+    const repaired=attempt===1&&e.feedback?.violations?repairPersonCitations(generated,e.feedback.violations):null;
+    if(repaired){nextBrief=validateBrief(repaired,seen);break;}
+    if(attempt===1||e.name==='TimeoutError'||e.name==='AbortError'||/^Brief model HTTP/.test(e.message))throw e;input.rejected=generated;input.feedback=e.feedback||e.message+' Produce a shorter, synthesized matter brief with correct source IDs, not billing-entry paraphrases.';}
   }
   brief=nextBrief;
   db.prepare("UPDATE matter_brief_runs SET heartbeat_at=? WHERE id=? AND status='running'").run(timestamp(deps),runId);
