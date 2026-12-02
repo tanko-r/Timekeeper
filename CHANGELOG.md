@@ -8,6 +8,10 @@ authoritative record of what actually happened on the last run.
 
 Newest entries first.
 
+## 2026-12-01
+
+- The **Pending** matter now uses **$1** as its client number and its matter number (CM `$1-$1`, was `111111-111111`). The app now accepts `$1` as a stand-in for either half of a CM number, so Pending entries still finalize and export. In the .TIM export, the client field shows `$1`.
+
 ## 2026-11-23
 
 - Timer search now always shows the **All** tab, so every match is visible — even when the tab you were on had matches of its own. You can still click a tab during the search to narrow the matches. Clearing the search (Esc) brings back the tab you were on.

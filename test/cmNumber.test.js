@@ -30,3 +30,16 @@ test('SIX matches exactly six digits', () => {
   assert.ok(!SIX.test('0000000'));
   assert.ok(!SIX.test('12345a'));
 });
+
+// Placeholder matter (2026-12-01 feedback): the "Pending" matter uses "$1"
+// for both its client number and its matter number.
+test('"$1" is a valid placeholder for either part of a CM number', () => {
+  assert.ok(SIX.test('$1'));
+  assert.ok(!SIX.test('$2'));
+  assert.ok(!SIX.test('$12'));
+  assert.ok(!SIX.test('$'));
+  assert.deepEqual(splitCmNumber('$1-$1'), { clientNumber: '$1', matterNumber: '$1' });
+  assert.deepEqual(splitCmNumber('100001-$1'), { clientNumber: '100001', matterNumber: '$1' });
+  assert.equal(splitCmNumber('$2-$1'), null);
+  assert.equal(buildCmNumber('$1', '$1'), '$1-$1');
+});

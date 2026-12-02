@@ -27,6 +27,9 @@ test('CM number format', () => {
   assert.ok(!validateCmNumber('12345-654321'));
   assert.ok(!validateCmNumber('123456-65432a'));
   assert.ok(!validateCmNumber('123456654321'));
+  assert.ok(validateCmNumber('$1-$1'), 'placeholder matter');
+  assert.ok(!validateCmNumber('$2-$1'));
+  assert.ok(!validateCmNumber('$1$1'));
 });
 
 test('clean entry has no findings', () => {

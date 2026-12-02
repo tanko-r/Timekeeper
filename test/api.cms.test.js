@@ -358,3 +358,15 @@ test('POST /api/cms carries client_site_code_prefix onto a brand-new client only
   })).body;
   assert.equal(b.client_site_code_prefix, 1);
 }));
+
+test('placeholder CM "$1-$1" creates a "$1" client and matter number', () => withServer(async (t) => {
+  const created = await t.fetchJson('POST', '/api/cms', {
+    cm_number: '$1-$1', short_name: 'Pending', client_name: 'Pending',
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.cm_number, '$1-$1');
+  assert.equal(created.body.matter_number, '$1');
+  assert.equal(created.body.client_number, '$1');
+  const bad = await t.fetchJson('POST', '/api/cms', { cm_number: '$2-$1', short_name: 'Bad' });
+  assert.equal(bad.status, 400);
+}));

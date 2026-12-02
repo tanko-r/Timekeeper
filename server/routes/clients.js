@@ -28,7 +28,7 @@ export function clientsRouter({ db, clock }) {
     if (!c) return res.status(404).json({ error: 'Client not found.' });
     const b = req.body || {};
     if (b.client_number !== undefined && !SIX.test(String(b.client_number))) {
-      return res.status(400).json({ error: 'Client number must be 6 digits.' });
+      return res.status(400).json({ error: 'Client number must be 6 digits (or $1 for a placeholder).' });
     }
     if (b.client_number !== undefined && String(b.client_number) !== c.client_number) {
       const { matterCount } = db.prepare('SELECT COUNT(*) AS matterCount FROM matters WHERE client_id=?').get(c.id);

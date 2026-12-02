@@ -4,8 +4,10 @@ import {
 } from '/js/ui.js';
 import { extractCmDigits } from '/js/lib/cmparse.js';
 
-const SIX_RE = /^\d{6}$/;
-const CM_RE = /^\d{6}-\d{6}$/;
+// Six digits per part, or the "$1" placeholder (the "Pending" matter is
+// "$1-$1"). Mirrors server/lib/cmNumber.js.
+const SIX_RE = /^(?:\d{6}|\$1)$/;
+const CM_RE = /^(?:\d{6}|\$1)-(?:\d{6}|\$1)$/;
 
 // Type-ahead Client/Matter picker. value = cm object or null.
 // onChange(cm). allowCreate shows a "New client/matter…" row.
@@ -253,7 +255,7 @@ function CreateMatterModal({ initialQ = '', alsoCreateTimer = true, onCreated, o
   const valid = !!clientNumber && SIX_RE.test(matterNum.trim())
     && (!newNumber || clientName.trim() !== '');
   const qt = clientQ.trim();
-  const qIsText = qt !== '' && !/^[\d\s-]+$/.test(qt);
+  const qIsText = qt !== '' && !/^[\d\s-]+$/.test(qt) && !SIX_RE.test(qt);
 
   // Show the existing client's own setting once one is chosen, so the checkbox
   // never claims a matter is block-billed when its client is task-billed.

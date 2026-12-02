@@ -55,3 +55,9 @@ test('midnight and noon hours format as 12', () => {
   const noon = formatTimEntries([entry({ finalized_at: '2026-07-06T19:00:00.000Z' })], CFG, FIXED); // 12:00:00 PM PDT
   assert.ok(noon.includes('ed=07/06/2026 12:00:00 PM'), noon);
 });
+
+test('placeholder CM "$1-$1" exports cl=$1 (client part, not a 6-char slice)', () => {
+  const out = formatTimEntries([entry({ cm: { cm_number: '$1-$1', short_name: 'Pending' } })], CFG, FIXED);
+  assert.ok(out.includes('|cl=$1|'), out);
+  assert.ok(out.includes('|ma=$1-$1|'), out);
+});

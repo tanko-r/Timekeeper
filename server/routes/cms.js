@@ -89,7 +89,7 @@ export function cmsRouter({ db, clock }) {
       client_task_billing, client_site_code_prefix,
     } = req.body || {};
     if (!validateCmNumber(cm_number)) {
-      return res.status(400).json({ error: 'CM number must match format 123456-123456.' });
+      return res.status(400).json({ error: 'CM number must match format 123456-123456 (or $1 for a placeholder part).' });
     }
     try {
       const { clientNumber, matterNumber } = splitCmNumber(cm_number);
@@ -134,7 +134,7 @@ export function cmsRouter({ db, clock }) {
     if (!cm) return res.status(404).json({ error: 'CM not found.' });
     const b = req.body || {};
     if (b.cm_number !== undefined && !validateCmNumber(b.cm_number)) {
-      return res.status(400).json({ error: 'CM number must match format 123456-123456.' });
+      return res.status(400).json({ error: 'CM number must match format 123456-123456 (or $1 for a placeholder part).' });
     }
     if (b.status !== undefined && !['active', 'archived'].includes(b.status)) {
       return res.status(400).json({ error: 'status must be active or archived.' });

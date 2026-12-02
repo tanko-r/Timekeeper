@@ -429,7 +429,56 @@ const MIGRATIONS = [
     run_id INTEGER REFERENCES matter_brief_runs(id), UNIQUE(matter_id,version)
   );
   `,
+  // v22 — placeholder numbers (2026-12-01 feedback): the "Pending" matter is
+  // numbered "$1-$1" — client "$1", matter "$1" — so the digits-only CHECKs
+  // on clients.client_number and matters.cm_number must also accept "$1"
+  // (rule mirrored in server/lib/cmNumber.js).
+  (db) => loosenNumberChecks(db),
 ];
+
+// SQLite can't ALTER a CHECK constraint, and the usual rebuild (create copy,
+// drop, rename) is unsafe for matters/clients: migrations run with
+// foreign_keys ON inside a transaction, so DROP TABLE matters would CASCADE-
+// delete matter_people, matter_briefs, custom_fields and friends. Loosening a
+// CHECK changes nothing on disk, so this uses SQLite's documented in-place
+// procedure instead (sqlite.org/lang_altertable.html#otheralter): rewrite the
+// stored CREATE TABLE text under writable_schema, then bump schema_version so
+// every connection re-reads it. better-sqlite3 blocks writable_schema
+// (SQLITE_DBCONFIG_DEFENSIVE) until unsafeMode is on. Idempotent: a second
+// run finds nothing to replace. The final check fails the migration loudly
+// (rolling it back) if the stored text ever stops matching.
+const NUMBER_CHECKS = [
+  ['clients',
+    `CHECK (client_number GLOB '${D6}' AND length(client_number) = 6)`,
+    `CHECK ((client_number GLOB '${D6}' AND length(client_number) = 6) OR client_number = '$1')`],
+  ['matters',
+    `CHECK (cm_number GLOB '${D6}-${D6}' AND length(cm_number) = 13)`,
+    `CHECK ((cm_number GLOB '${D6}-${D6}' AND length(cm_number) = 13) OR cm_number GLOB '${D6}-$1' OR cm_number GLOB '$1-${D6}' OR cm_number = '$1-$1')`],
+];
+
+function loosenNumberChecks(db) {
+  const tableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?");
+  const todo = NUMBER_CHECKS.filter(([name, strict]) => tableSql.get(name).sql.includes(strict));
+  if (todo.length) {
+    const sv = db.pragma('schema_version', { simple: true });
+    db.unsafeMode(true);
+    try {
+      db.pragma('writable_schema = ON');
+      const rewrite = db.prepare(
+        "UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type='table' AND name=?");
+      for (const [name, strict, loose] of todo) rewrite.run(strict, loose, name);
+      db.pragma(`schema_version = ${sv + 1}`);
+      db.pragma('writable_schema = OFF');
+    } finally {
+      db.unsafeMode(false);
+    }
+  }
+  for (const [name, , loose] of NUMBER_CHECKS) {
+    if (!tableSql.get(name).sql.includes(loose)) {
+      throw new Error(`placeholder migration: ${name} CHECK not loosened`);
+    }
+  }
+}
 
 const SEED_SETTINGS = {
   validation: {
@@ -470,7 +519,8 @@ function migrate(db) {
   const current = db.pragma('user_version', { simple: true });
   for (let v = current; v < MIGRATIONS.length; v++) {
     db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
+      const m = MIGRATIONS[v];
+      if (typeof m === 'function') m(db); else db.exec(m);
       db.pragma(`user_version = ${v + 1}`);
     })();
   }

@@ -3,7 +3,9 @@
 
 import { validateFieldValues } from './customfields.js';
 
-export const CM_RE = /^\d{6}-\d{6}$/;
+// six digits per part, or the "$1" placeholder — the rule lives in cmNumber.js
+import { CM_RE } from './cmNumber.js';
+export { CM_RE };
 
 // Matches a parenthetical time allocation like "(0.5)" or "(1)" — the
 // task-billing narrative shape emitted by buildNarrative({ taskBilling: true }).

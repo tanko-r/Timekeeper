@@ -67,8 +67,10 @@ test('cm_number format enforced by CHECK constraint', () => {
     "INSERT INTO matters (cm_number, short_name, billable) VALUES (?, ?, 1)");
   assert.throws(() => ins.run('12345-123456', 'bad'), /CHECK/);
   assert.throws(() => ins.run('abcdef-123456', 'bad'), /CHECK/);
+  assert.throws(() => ins.run('$2-$1', 'bad'), /CHECK/);
   ins.run('123456-654321', 'good');
-  assert.equal(db.prepare('SELECT COUNT(*) c FROM matters').get().c, 1);
+  ins.run('$1-$1', 'placeholder');
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM matters').get().c, 2);
   db.close();
 });
 
@@ -209,8 +211,10 @@ test('client_number format enforced by CHECK', () => {
   const ins = db.prepare("INSERT INTO clients (client_number) VALUES (?)");
   assert.throws(() => ins.run('12345'), /CHECK/);
   assert.throws(() => ins.run('abcdef'), /CHECK/);
+  assert.throws(() => ins.run('$2'), /CHECK/);
   ins.run('654321');
-  assert.equal(db.prepare('SELECT COUNT(*) c FROM clients').get().c, 1);
+  ins.run('$1');
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM clients').get().c, 2);
   db.close();
 });
 
@@ -267,7 +271,7 @@ test('memory-layer migration replays cleanly on a pre-upgrade db', () => {
     DROP TABLE shortcuts;
     DROP TABLE matter_people;
   `);
-  db1.pragma(`user_version = ${v - 17}`);
+  db1.pragma(`user_version = ${v - 18}`);
   db1.close();
   const db2 = openDb(path);
   assert.ok(db2.prepare(
@@ -370,7 +374,7 @@ test('entries-rebuild migration: cm_id nullable, data + task lines survive, held
     ALTER TABLE timers DROP COLUMN narrative_template;
   `);
   const v = db1.pragma('user_version', { simple: true });
-  db1.pragma(`user_version = ${v - 9}`);
+  db1.pragma(`user_version = ${v - 10}`);
   db1.close();
 
   const db2 = openDb(path);
@@ -466,4 +470,53 @@ test('v18 matter_entities: kinds constrained, global rows unique, matter rows ca
   db.prepare('DELETE FROM matters WHERE id=?').run(matterId);
   assert.equal(db.prepare('SELECT COUNT(*) c FROM matter_entities').get().c, 1);
   assert.equal(db.prepare('SELECT name FROM matter_entities').get().name, 'Letter of Intent');
+});
+
+test('placeholder-number migration loosens an existing strict db without touching rows', () => {
+  const { path, cleanup } = tempDbPath();
+  const db1 = openDb(path);
+  db1.prepare("INSERT INTO clients (client_number, name) VALUES ('111111', 'Pending')").run();
+  db1.prepare(`INSERT INTO matters (cm_number, short_name, billable, client_id, matter_number)
+    VALUES ('111111-111111', 'Pending', 1, 1, '111111')`).run();
+  db1.prepare("INSERT INTO entries (date, cm_id, narrative, status, source) VALUES ('2026-12-01', 1, 'x', 'finalized', 'manual')").run();
+  // fake the pre-migration shape: put back the digits-only CHECKs (the same
+  // in-place schema edit the migration makes, run in reverse) and roll
+  // user_version back by one so reopening replays just this migration
+  const D6 = '[0-9][0-9][0-9][0-9][0-9][0-9]';
+  db1.unsafeMode(true);
+  db1.transaction(() => {
+    const sv = db1.pragma('schema_version', { simple: true });
+    db1.pragma('writable_schema = ON');
+    const set = db1.prepare("UPDATE sqlite_master SET sql=? WHERE type='table' AND name=?");
+    for (const [name, loose, strict] of [
+      ['clients', /CHECK \(\(client_number[\s\S]*?'\$1'\)/,
+        `CHECK (client_number GLOB '${D6}' AND length(client_number) = 6)`],
+      ['matters', /CHECK \(\(cm_number[\s\S]*?'\$1-\$1'\)/,
+        `CHECK (cm_number GLOB '${D6}-${D6}' AND length(cm_number) = 13)`],
+    ]) {
+      const sql = db1.prepare("SELECT sql FROM sqlite_master WHERE name=?").get(name).sql;
+      assert.match(sql, loose, `${name} starts loosened on a fresh db`);
+      set.run(sql.replace(loose, strict), name);
+    }
+    db1.pragma(`schema_version = ${sv + 1}`);
+    db1.pragma('writable_schema = OFF');
+  })();
+  db1.unsafeMode(false);
+  assert.throws(() => db1.prepare("INSERT INTO clients (client_number) VALUES ('$1')").run(), /CHECK/,
+    'the faked old shape really is strict');
+  db1.pragma(`user_version = ${db1.pragma('user_version', { simple: true }) - 1}`);
+  db1.close();
+
+  const db2 = openDb(path);
+  assert.equal(db2.pragma('integrity_check', { simple: true }), 'ok');
+  db2.transaction(() => {
+    db2.prepare("UPDATE clients SET client_number='$1' WHERE id=1").run();
+    db2.prepare("UPDATE matters SET cm_number='$1-$1', matter_number='$1' WHERE id=1").run();
+  })();
+  assert.throws(() => db2.prepare("INSERT INTO clients (client_number) VALUES ('$2')").run(), /CHECK/);
+  assert.throws(() => db2.prepare(
+    "INSERT INTO matters (cm_number, short_name, billable) VALUES ('$1$1', 'x', 1)").run(), /CHECK/);
+  assert.equal(db2.prepare('SELECT COUNT(*) c FROM entries WHERE cm_id=1').get().c, 1, 'entries kept');
+  db2.close();
+  cleanup();
 });

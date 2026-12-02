@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { splitCmNumber } from './cmNumber.js';
 
 // DTE Axiom / Intapp TimeSaver .TIM export — field set and order copied
 // verbatim from David's working prototype (legal-timekeeper-pro). One line per
@@ -42,7 +43,7 @@ export function formatTimEntries(entries, cfg, opts = {}) {
       ar: String(Math.floor(300000000 + rng() * 90000000)),
       billed: 'N',
       billing: 'N',
-      cl: e.cm.cm_number.slice(0, 6),
+      cl: splitCmNumber(e.cm.cm_number)?.clientNumber ?? e.cm.cm_number.slice(0, 6),
       closed: 'N',
       co: 'N',
       createdintimesaver: 'Y',
