@@ -107,6 +107,7 @@ function KeyboardHelp({ onClose }) {
     ['Ctrl+Enter', 'Save and close the entry editor'],
     ['Esc', 'Close dialogs'],
     ['q', 'Quick capture — bill from a sentence'],
+    ['b', 'Toggle sidebar visibility'],
     ['?', 'This help'],
     ['Tab / click', 'Focus the timer grid'],
     ['← → ↑ ↓', 'Move between timer cards'],
@@ -140,6 +141,7 @@ function App() {
   const [quickCapture, setQuickCapture] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [accessExpired, setAccessExpired] = useState(false);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
 
   const reloadAuth = useCallback(async () => {
     try {
@@ -285,6 +287,21 @@ function App() {
     return s;
   }, []);
 
+  // Restore sidebar visibility from settings on load.
+  useEffect(() => {
+    if (settings?.ui?.sidebarVisible !== undefined) {
+      setSidebarVisible(settings.ui.sidebarVisible);
+    }
+  }, [settings]);
+
+  // Persist sidebar visibility to settings.
+  const toggleSidebar = useCallback(async () => {
+    const next = !sidebarVisible;
+    setSidebarVisible(next);
+    await api.patch('/api/settings', { ui: { sidebarVisible: next } });
+    await reloadSettings();
+  }, [sidebarVisible, reloadSettings]);
+
   // global shortcuts
   useEffect(() => {
     let pendingG = false;
@@ -336,11 +353,14 @@ function App() {
         window.dispatchEvent(new CustomEvent('tk:day-summary'));
       } else if (e.key === '?') {
         setShowHelp(true);
+      } else if (e.key === 'b') {
+        e.preventDefault();
+        toggleSidebar();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [editor, openEditor, route.path, showHelp, quickCapture]);
+  }, [editor, openEditor, route.path, showHelp, quickCapture, toggleSidebar]);
 
   // Cloudflare Access expired (remote only). Checked before the spinner: on a
   // cold load every call 401s, so authState never arrives and the app would
@@ -384,9 +404,12 @@ function App() {
   const active = route.path === 'day' ? 'calendar' : route.path;
 
   return html`
-    <div class="shell">
+    <div class=${'shell' + (sidebarVisible ? '' : ' sidebar-hidden')}>
       <nav class="sidebar">
         <div class="brand"><${Icon} name="timer" size=${21} /> Time<span>keeper</span></div>
+        <button class="navlink" title="Collapse sidebar" onClick=${toggleSidebar}>
+          <${Icon} name="chevronLeft" size=${18} /> ${sidebarVisible ? 'Hide' : 'Show'} sidebar
+        </button>
         ${NAV.map(([path, label, icon]) => html`
           <${React.Fragment} key=${path}>
             <button

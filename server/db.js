@@ -444,6 +444,13 @@ const MIGRATIONS = [
     assigned_at TEXT NOT NULL
   );
   `,
+  // v23 — seed ui.sidebarVisible for existing databases (new installs get it
+  // from SEED_SETTINGS).
+  (db) => {
+    db.prepare(
+      'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)'
+    ).run('ui', JSON.stringify({ sidebarVisible: true }));
+  },
 ];
 
 // SQLite can't ALTER a CHECK constraint, and the usual rebuild (create copy,
@@ -514,6 +521,8 @@ const SEED_SETTINGS = {
   // CSV timer import: matters whose Group matches one of these (case-insensitive)
   // are created non-billable (firm/internal time).
   import: { nonBillableGroups: ['firm', 'internal'] },
+  // UI preferences — persisted so the sidebar state survives a hard refresh.
+  ui: { sidebarVisible: true },
 };
 
 export function openDb(dbPath) {

@@ -144,6 +144,10 @@ a:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .navlink.agent-live svg { animation: none; } }
 .navlink:disabled { opacity: .6; cursor: default; }
 .sidebar .foot { margin-top: auto; padding: 8px 10px; font-size: 12px; color: var(--text-muted); }
+/* When the sidebar is collapsed the shell loses its sidebar column and the
+   main content fills the full width. */
+.shell.sidebar-hidden .sidebar { display: none; }
+.shell.sidebar-hidden .main { max-width: none; }
 .main { flex: 1; padding: 22px 26px 80px; max-width: 1200px; min-width: 0; }
 .page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; }
