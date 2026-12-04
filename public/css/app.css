@@ -148,6 +148,16 @@ a:hover { text-decoration: underline; }
    main content fills the full width. */
 .shell.sidebar-hidden .sidebar { display: none; }
 .shell.sidebar-hidden .main { max-width: none; }
+/* Floating sidebar toggle — visible only when the sidebar is collapsed */
+.sidebar-toggle {
+  position: fixed; top: 10px; left: 10px; z-index: 200;
+  width: 36px; height: 36px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-1);
+  display: none; align-items: center; justify-content: center;
+  cursor: pointer; color: var(--text-secondary);
+}
+.sidebar-toggle:hover { background: var(--surface-2); }
+.shell.sidebar-hidden .sidebar-toggle { display: flex; }
 .main { flex: 1; padding: 22px 26px 80px; max-width: 1200px; min-width: 0; }
 .page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; }

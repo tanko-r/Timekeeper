@@ -405,6 +405,10 @@ function App() {
 
   return html`
     <div class=${'shell' + (sidebarVisible ? '' : ' sidebar-hidden')}>
+      ${!sidebarVisible ? html`
+        <button class="sidebar-toggle" title="Show sidebar" onClick=${toggleSidebar}>
+          <${Icon} name="chevronLeft" size=${18} />
+        </button>` : null}
       <nav class="sidebar">
         <div class="brand"><${Icon} name="timer" size=${21} /> Time<span>keeper</span></div>
         <button class="navlink" title="Collapse sidebar" onClick=${toggleSidebar}>
