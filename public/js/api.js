@@ -160,3 +160,12 @@ export function downloadText(filename, text, mime = 'text/csv') {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+export function downloadTimeExport(result, from, to, tim) {
+  const range = from === to ? from : `${from}_${to}`;
+  if (tim) {
+    downloadText(`time_${range.replace(/-/g, '')}.TIM`, result.tim, 'text/plain');
+  } else {
+    downloadText(`timekeeper-${range}.csv`, result.csv);
+  }
+}

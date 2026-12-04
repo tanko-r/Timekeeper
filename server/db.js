@@ -434,6 +434,16 @@ const MIGRATIONS = [
   // on clients.client_number and matters.cm_number must also accept "$1"
   // (rule mirrored in server/lib/cmNumber.js).
   (db) => loosenNumberChecks(db),
+  `
+  CREATE TABLE entry_billing_tasks (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    input_hash TEXT NOT NULL,
+    code TEXT CHECK (code IS NULL OR code IN (
+      'RE100','RE101','RE102','RE103','RE104','RE105','RE106','RE107','RE108','RE109','RE110','RE111'
+    )),
+    assigned_at TEXT NOT NULL
+  );
+  `,
 ];
 
 // SQLite can't ALTER a CHECK constraint, and the usual rebuild (create copy,
@@ -498,7 +508,7 @@ const SEED_SETTINGS = {
   // pin the float regardless of the app (2026-07-15 feedback).
   pip: { theme: 'app' },
   // Local-LLM narrative assist (Ollama). Off until enabled in Settings.
-  ai: { enabled: false, model: 'timekeeper-narrative:v3', url: 'http://127.0.0.1:11434' },
+  ai: { enabled: false, model: 'lfm3:1.7b', url: 'http://127.0.0.1:11434' },
   // DTE Axiom / Intapp TimeSaver .TIM export constants (from David's prototype).
   tim: { email: 'TIMEKEEPER@EXAMPLE.COM', timekeeperId: '1001', u2: 'GEN01' },
   // CSV timer import: matters whose Group matches one of these (case-insensitive)

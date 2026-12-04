@@ -54,12 +54,13 @@
 <p class="muted small">
   Loads a small instruction model straight into this browser tab — either via
   <a href="https://github.com/mlc-ai/web-llm" target="_blank" rel="noopener">WebLLM</a>
-  (Llama/Qwen, MLC's compiled q4f16 builds) or, for Gemma 4 E2B/E4B specifically,
-  via <a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener">transformers.js</a>
-  running the official ONNX build on WebGPU (WebLLM's mlc-llm compiler doesn't
-  support the Gemma 4 architecture yet) — and runs it side-by-side against the
-  app's existing server-side Ollama narration endpoint on the exact same
-  prompts, so you can judge speed and quality directly.
+  (Llama/Qwen, MLC's compiled q4f16 builds — WebGPU only) or via
+  <a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener">transformers.js</a>
+  running an official ONNX build (Gemma 4 E2B/E4B on WebGPU — WebLLM's mlc-llm
+  compiler doesn't support the Gemma 4 architecture yet — or SmolLM3-3B on
+  plain CPU/WASM, no GPU at all) — and runs it side-by-side against the app's
+  existing server-side Ollama narration endpoint on the exact same prompts, so
+  you can judge speed and quality directly.
 </p>
 
 <div class="card">
@@ -245,9 +246,28 @@ const REQUESTED_MODELS = [
 // the WebGPU VRAM footprint for all four ONNX components (decoder + token
 // embeddings + vision + audio encoders — the model card's `from_pretrained`
 // loads all of them even for text-only use).
+// `kind` picks the loader/run path below: 'gemma4' is the multimodal
+// AutoProcessor + Gemma4ForConditionalGeneration route (WebGPU only —
+// f16 arithmetic isn't practical on the CPU/WASM execution provider).
+// 'causal-lm' is the plain AutoTokenizer + AutoModelForCausalLM route,
+// which runs on ordinary WASM (no GPU, no VRAM — just system RAM), so it's
+// the option for a laptop with no discrete GPU at all (2026-09-09 request).
 const TRANSFORMERS_MODELS = [
-  { id: 'onnx-community/gemma-4-E2B-it-ONNX', label: 'Gemma-4-E2B-it (q4f16) — ~3.2GB VRAM/download' },
-  { id: 'onnx-community/gemma-4-E4B-it-ONNX', label: 'Gemma-4-E4B-it (q4f16) — ~4.9GB VRAM/download' },
+  {
+    id: 'onnx-community/gemma-4-E2B-it-ONNX', kind: 'gemma4', device: 'webgpu', dtype: 'q4f16',
+    requiresWebgpu: true, label: 'Gemma-4-E2B-it (q4f16, WebGPU) — ~3.2GB VRAM/download',
+  },
+  {
+    id: 'onnx-community/gemma-4-E4B-it-ONNX', kind: 'gemma4', device: 'webgpu', dtype: 'q4f16',
+    requiresWebgpu: true, label: 'Gemma-4-E4B-it (q4f16, WebGPU) — ~4.9GB VRAM/download',
+  },
+  // model_q4.onnx confirmed on the HF repo (huggingface.co/HuggingFaceTB/
+  // SmolLM3-3B-ONNX, 2026-09-09) at ~2.65GB — q4f16 also exists but needs
+  // fp16 math, which WASM doesn't do; q4 is the CPU-compatible quant.
+  {
+    id: 'HuggingFaceTB/SmolLM3-3B-ONNX', kind: 'causal-lm', device: 'wasm', dtype: 'q4',
+    requiresWebgpu: false, label: 'SmolLM3-3B (q4, CPU/WASM — no GPU needed) — ~2.65GB download',
+  },
 ];
 
 let webllm = null;
@@ -257,6 +277,7 @@ let webllmPickerIds = [];
 let transformersLib = null;
 let tfModel = null;
 let tfProcessor = null;
+let tfKind = null; // 'gemma4' | 'causal-lm' — which loader/run path loaded tfModel
 
 function currentEngineKind() { return $('#engine-select').value; }
 
@@ -264,7 +285,23 @@ function resetLoadedModels() {
   webllmEngine = null;
   tfModel = null;
   tfProcessor = null;
+  tfKind = null;
   $('#run-webllm').disabled = true;
+}
+
+// WebLLM always needs WebGPU. transformers.js only needs it for the Gemma 4
+// models (f16 math); SmolLM3 runs on plain WASM, so a GPU-less machine can
+// still load and run it — the button must not be gated on `navigator.gpu`
+// across the board, only for the models that actually require it.
+function updateLoadButtonState() {
+  const engine = currentEngineKind();
+  const btn = $('#load-btn');
+  if (engine === 'webllm') {
+    btn.disabled = !('gpu' in navigator) || !$('#model-select').value;
+    return;
+  }
+  const cfg = TRANSFORMERS_MODELS.find((m) => m.id === $('#model-select').value);
+  btn.disabled = !cfg || (cfg.requiresWebgpu && !('gpu' in navigator));
 }
 
 function fillModelPicker() {
@@ -275,11 +312,11 @@ function fillModelPicker() {
     for (const m of TRANSFORMERS_MODELS) {
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = m.label;
+      opt.textContent = m.label + (m.requiresWebgpu ? '' : ' — no GPU required');
       select.appendChild(opt);
     }
     select.disabled = false;
-    note.textContent = 'transformers.js downloads the model straight from Hugging Face (not gated — no local /models/ files needed) and runs it on WebGPU via onnxruntime-web. First load pulls the full multimodal weight set even though this page only sends text.';
+    note.textContent = 'transformers.js downloads the model straight from Hugging Face (not gated — no local /models/ files needed). The Gemma 4 builds need WebGPU; SmolLM3-3B runs on plain CPU/WASM instead, so it works with no GPU at all (just RAM) — pick it if the WebGPU badge above reads "not available".';
     log(`Model picker: transformers.js — ${TRANSFORMERS_MODELS.map((m) => m.id).join(', ')}`);
   } else {
     if (!webllmPickerIds.length) {
@@ -288,6 +325,7 @@ function fillModelPicker() {
       select.appendChild(opt);
       select.disabled = true;
       note.textContent = '';
+      updateLoadButtonState();
       return;
     }
     for (const id of webllmPickerIds) {
@@ -297,9 +335,9 @@ function fillModelPicker() {
       select.appendChild(opt);
     }
     select.disabled = false;
-    note.textContent = 'WebLLM (mlc-ai) — MLC-compiled q4f16 builds, no Gemma 4 support yet (see comment in source).';
+    note.textContent = 'WebLLM (mlc-ai) — MLC-compiled q4f16 builds, no Gemma 4 support yet (see comment in source). WebGPU only — no CPU/WASM fallback in WebLLM itself; use the transformers.js engine\'s SmolLM3 option on a machine with no GPU.';
   }
-  if ('gpu' in navigator) $('#load-btn').disabled = false;
+  updateLoadButtonState();
 }
 
 $('#engine-select').addEventListener('change', () => {
@@ -307,6 +345,8 @@ $('#engine-select').addEventListener('change', () => {
   $('#active-engine-label').textContent = currentEngineKind() === 'transformers' ? 'transformers.js' : 'WebLLM';
   fillModelPicker();
 });
+
+$('#model-select').addEventListener('change', updateLoadButtonState);
 
 async function initWebGpuAndModelList() {
   const gpuBadge = $('#gpu-badge');
@@ -368,13 +408,12 @@ async function loadWebllmModel(modelId) {
 }
 
 async function loadTransformersModel(modelId) {
+  const cfg = TRANSFORMERS_MODELS.find((m) => m.id === modelId);
   if (!transformersLib) {
     log('Loading transformers.js module from https://esm.run/@huggingface/transformers …');
     transformersLib = await import('https://esm.run/@huggingface/transformers');
     log('transformers.js module loaded.');
   }
-  const { AutoProcessor, Gemma4ForConditionalGeneration } = transformersLib;
-  log(`Loading ${modelId} (first time: several GB download of all ONNX components — decoder, embeddings, vision + audio encoders — cached in the browser after)…`);
   const progress_callback = (info) => {
     if (info.status === 'progress' && info.total) {
       const pct = Math.round(((info.loaded || 0) / info.total) * 100);
@@ -384,10 +423,26 @@ async function loadTransformersModel(modelId) {
       log(`${info.status}${info.file ? ' — ' + info.file : ''}`);
     }
   };
-  tfProcessor = await AutoProcessor.from_pretrained(modelId, { progress_callback });
-  tfModel = await Gemma4ForConditionalGeneration.from_pretrained(modelId, {
-    dtype: 'q4f16', device: 'webgpu', progress_callback,
-  });
+  if (cfg.kind === 'gemma4') {
+    const { AutoProcessor, Gemma4ForConditionalGeneration } = transformersLib;
+    log(`Loading ${modelId} (first time: several GB download of all ONNX components — decoder, embeddings, vision + audio encoders — cached in the browser after)…`);
+    tfProcessor = await AutoProcessor.from_pretrained(modelId, { progress_callback });
+    tfModel = await Gemma4ForConditionalGeneration.from_pretrained(modelId, {
+      dtype: cfg.dtype, device: cfg.device, progress_callback,
+    });
+  } else {
+    // Plain causal LM on WASM — no GPU, no VRAM, just system RAM and CPU
+    // cycles. Slower than WebGPU (single-threaded WASM unless this page is
+    // served cross-origin-isolated, which it isn't), but the only path that
+    // works with no GPU at all.
+    const { AutoTokenizer, AutoModelForCausalLM } = transformersLib;
+    log(`Loading ${modelId} on CPU/WASM (first time: ~2.65GB download of the q4 build, cached in the browser after). No GPU is used for this model.`);
+    tfProcessor = await AutoTokenizer.from_pretrained(modelId, { progress_callback });
+    tfModel = await AutoModelForCausalLM.from_pretrained(modelId, {
+      dtype: cfg.dtype, device: cfg.device, progress_callback,
+    });
+  }
+  tfKind = cfg.kind;
   log(`Model ${modelId} ready.`);
 }
 
@@ -476,6 +531,11 @@ async function runWebllm() {
   }
 }
 
+async function runTransformers() {
+  if (tfKind === 'causal-lm') return runCausalLm();
+  return runGemma4();
+}
+
 // Gemma 4 via transformers.js: build the same buildNarrateMessages()
 // contract, reshaped into Gemma 4's part-list content format (the model
 // card's documented shape — content: [{type:'text', text: ...}]). No
@@ -485,7 +545,7 @@ async function runWebllm() {
 // 1.0, but 0.3 matches what the WebLLM and Ollama panels use so all three
 // are judged on a comparable (low-variance, billing-narrative-appropriate)
 // setting rather than Gemma 4's generic recommendation.
-async function runTransformers() {
+async function runGemma4() {
   if (!tfModel || !tfProcessor) return;
   const mode = currentMode;
   const input = $('#brief').value.trim();
@@ -505,6 +565,66 @@ async function runTransformers() {
     const inputs = await tfProcessor(prompt, undefined, undefined, { add_special_tokens: false });
     const { TextStreamer } = transformersLib;
     const streamer = new TextStreamer(tfProcessor.tokenizer, {
+      skip_prompt: true,
+      skip_special_tokens: true,
+      callback_function: (text) => {
+        if (!text) return;
+        if (ttft === null) {
+          ttft = performance.now() - t0;
+          $('#webllm-ttft').textContent = `${ttft.toFixed(0)}ms`;
+        }
+        chunkCount += 1;
+        full += text;
+        out.textContent = full;
+        out.scrollTop = out.scrollHeight;
+        const elapsedSinceFirst = (performance.now() - t0 - ttft) / 1000;
+        if (elapsedSinceFirst > 0) $('#webllm-tps').textContent = (chunkCount / elapsedSinceFirst).toFixed(1);
+      },
+    });
+    await tfModel.generate({
+      ...inputs,
+      max_new_tokens: 300,
+      do_sample: true,
+      temperature: 0.3,
+      top_p: 0.95,
+      top_k: 64,
+      streamer,
+    });
+    runFinish({ engineLabel: `transformers.js (${$('#model-select').value})`, mode, t0, ttft, chunkCount, full });
+  } catch (e) {
+    out.textContent = `Error: ${e.message}`;
+    $('#webllm-total').textContent = 'error';
+  } finally {
+    $('#run-webllm').disabled = false;
+  }
+}
+
+// SmolLM3-3B via transformers.js on plain CPU/WASM (2026-09-09 request: a
+// laptop with no GPU at all). Same buildNarrateMessages() contract as the
+// Ollama panel, plain-string content (no multimodal part-list — this is a
+// text-only causal LM, unlike Gemma 4). enable_thinking is turned off so the
+// model answers directly instead of emitting a <think> reasoning block first
+// — SmolLM3 supports both modes; the other two panels answer directly, so
+// this keeps the three-way comparison apples-to-apples. temperature/top_p/
+// top_k match the Gemma 4 and WebLLM panels for the same reason.
+async function runCausalLm() {
+  if (!tfModel || !tfProcessor) return;
+  const mode = currentMode;
+  const input = $('#brief').value.trim();
+  if (!input) return;
+  const messages = buildNarrateMessages(mode, input);
+  const out = runStart();
+
+  const t0 = performance.now();
+  let ttft = null;
+  let chunkCount = 0;
+  let full = '';
+  try {
+    const inputs = tfProcessor.apply_chat_template(messages, {
+      add_generation_prompt: true, return_dict: true, enable_thinking: false,
+    });
+    const { TextStreamer } = transformersLib;
+    const streamer = new TextStreamer(tfProcessor, {
       skip_prompt: true,
       skip_special_tokens: true,
       callback_function: (text) => {

@@ -40,3 +40,13 @@ test('an invented person the model will not remove is dropped instead of blockin
 test('manual initial refresh preserves the nightly change-detection watermark',async()=>{const d=setup();try{setSetting(d.db,'matterBriefsState',{lastSuccessAt:'2026-11-02T10:00:00.000Z',lastNightlyDate:'2026-11-01'});await run(d);assert.equal(getSetting(d.db,'matterBriefsState').lastSuccessAt,'2026-11-02T10:00:00.000Z');}finally{d.db.close();}});
 test('possessive grammar does not turn a supported person into an invented name',()=>{const sources=[{id:1,date:'2026-11-03',narrative:'Comments from A. Hessburg and R. Barnes.'}];for(const name of ["A. Hessburg's",'A. Hessburg’s',"R. Barnes'",'R. Barnes’']){const value={...Object.fromEntries(BRIEF_SECTIONS.map(k=>[k,[]])),overview:[{text:'Access agreement negotiations.',kind:'inferred',source_entry_ids:[1]}],recent_developments:[{text:`Consider ${name} comments.`,kind:'inferred',source_entry_ids:[1]}]};assert.doesNotThrow(()=>validateBrief(value,sources));}});
 test('a concise review engagement is a valid matter scope even when its first word is Review',()=>{const sources=[{id:1,date:'2026-11-03',narrative:'Review bond extension documents; message to client.'}];const brief={...Object.fromEntries(BRIEF_SECTIONS.map(k=>[k,[]])),overview:[{text:'Review of bond extension documentation for the campus.',kind:'inferred',source_entry_ids:[1]}]};assert.doesNotThrow(()=>validateBrief(brief,sources));});
+
+test('Qwen brief requests reserve output inside 16K and preserve source constraints', async () => {
+ const {buildBriefRequest}=await import('../server/lib/matterBriefs.js');
+ const sources=[{id:7,date:'2026-11-03',narrative:'Review lease.'}];
+ const request=buildBriefRequest({matter:{id:1},throughDate:'2026-11-03',previous:null,newSources:sources,sources},{model:'qwen3.6-35b:latest'});
+ assert.equal(request.options.num_ctx,16384);
+ assert.equal(request.options.num_predict,3200);
+ assert.deepEqual(request.format.properties.overview.items.properties.source_entry_ids.items.enum,[7]);
+ assert.deepEqual(JSON.parse(request.messages[1].content).allowed_source_entry_ids,[7]);
+});

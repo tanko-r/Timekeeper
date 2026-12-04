@@ -1,7 +1,7 @@
-import { api, downloadText } from '/js/api.js';
+import { api, downloadTimeExport } from '/js/api.js';
 import {
   html, useState, useEffect, useAsync, Spinner, ErrorBox, fmtHours, todayStr, addDays,
-  emitToast, BillableBadge, fmtStamp, Icon, markJustFinalized,
+  emitToast, BillableBadge, fmtStamp, Icon, markJustFinalized, TimExportCheckbox,
 } from '/js/ui.js';
 
 // The dashboard's "needs attention" pills deep-link in here as
@@ -18,6 +18,7 @@ export function ExportView({ refreshKey, bumpRefresh, focus, focusFrom, openEdit
   const [from, setFrom] = useState(focusFrom || todayStr());
   const [to, setTo] = useState(todayStr());
   const [includeDrafts, setIncludeDrafts] = useState(false);
+  const [tim, setTim] = useState(false);
   const [attention, setAttention] = useState(
     FILTERS.some(([k]) => k === focus) ? focus : 'all');
 
@@ -33,16 +34,11 @@ export function ExportView({ refreshKey, bumpRefresh, focus, focusFrom, openEdit
     () => api.get(`/api/export/preview?from=${from}&to=${to}&includeDrafts=${includeDrafts ? 1 : 0}${attQs}`),
     [from, to, includeDrafts, attention, refreshKey]);
 
-  async function doExport(format) {
+  async function doExport() {
     const r = await api.post('/api/export', { from, to, includeDrafts, attention });
     if (r.count === 0) { emitToast('Nothing to export in that range.'); return; }
-    const range = `${from}${from !== to ? `_${to}` : ''}`;
-    if (format === 'tim') {
-      downloadText(`time_${range.replace(/-/g, '')}.TIM`, r.tim, 'text/plain');
-    } else {
-      downloadText(`timekeeper-${range}.csv`, r.csv);
-    }
-    emitToast(`Exported ${r.count} ${r.count === 1 ? 'entry' : 'entries'} — ${format === 'tim' ? '.TIM' : 'CSV'} downloaded`);
+    downloadTimeExport(r, from, to, tim);
+    emitToast(`Exported ${r.count} ${r.count === 1 ? 'entry' : 'entries'} — ${tim ? '.TIM' : 'CSV'} downloaded`);
     bumpRefresh();
   }
 
@@ -124,15 +120,14 @@ export function ExportView({ refreshKey, bumpRefresh, focus, focusFrom, openEdit
         <div class="spacer" style=${{ flex: 1 }}></div>
         <button class="btn" onClick=${copyText} disabled=${!data || data.count === 0}>
           <${Icon} name="clipboard" size=${16} /> Copy text</button>
-        <button class="btn" onClick=${() => doExport('csv')} disabled=${!data || data.count === 0}>
-          <${Icon} name="download" size=${16} /> CSV${data ? ` (${data.count})` : ''}</button>
-        <button class="btn btn-primary" onClick=${() => doExport('tim')} disabled=${!data || data.count === 0}>
-          <${Icon} name="export" size=${16} /> .TIM${data ? ` (${data.count})` : ''}
+        <${TimExportCheckbox} checked=${tim} onChange=${setTim} />
+        <button class="btn btn-primary" onClick=${doExport} disabled=${!data || data.count === 0}>
+          <${Icon} name="export" size=${16} /> Export ${tim ? '.TIM' : 'CSV'}${data ? ` (${data.count})` : ''}
         </button>
       </div>
       <p class="muted small" style=${{ marginBottom: 0 }}>
-        Only finalized entries export by default. The .TIM file imports directly into
-        DTE Axiom/TimeSaver (constants in Settings). Exporting stamps each entry — re-export any time.
+        Only finalized entries export by default. Select .TIM for DTE Axiom/TimeSaver.
+        Exporting stamps finalized entries. You can export them again any time.
       </p>
       ${draftCount > 0 ? html`
         <p class="small" style=${{ marginBottom: 0, color: 'var(--status-warning)' }}>
@@ -150,7 +145,7 @@ export function ExportView({ refreshKey, bumpRefresh, focus, focusFrom, openEdit
       <div class="card table-wrap" style=${{ padding: 0 }}>
         <table class="tk">
           <thead><tr>
-            <th>Date</th><th>CM</th><th>Narrative</th><th>Billable</th>
+            <th>Date</th><th>CM</th><th>Narrative</th><th>Billing task</th><th>Billable</th>
             <th style=${{ textAlign: 'right' }}>Hours</th><th>Exported</th><th></th>
           </tr></thead>
           <tbody>
@@ -166,6 +161,7 @@ export function ExportView({ refreshKey, bumpRefresh, focus, focusFrom, openEdit
                     <span class="chip chip-reverted" title=${'Finalized once, then unlocked'
                       + (e.exported_at ? ` — and already exported ${fmtStamp(e.exported_at)}` : '')}>
                       <${Icon} name="unlock" size=${12} /> unlocked</span>` : null}</td>
+                <td class="small">${e.billing_task_code || (e.billing_task_status === 'pending' ? 'Pending' : '—')}</td>
                 <td><${BillableBadge} billable=${e.billable} /></td>
                 <td class="mono" style=${{ textAlign: 'right' }}>${fmtHours(e.total)}</td>
                 <td class="small muted">${e.status === 'draft'
@@ -179,7 +175,7 @@ export function ExportView({ refreshKey, bumpRefresh, focus, focusFrom, openEdit
                 </td>
               </tr>`)}
             ${entries.length === 0 ? html`
-              <tr><td colSpan="7" class="muted" style=${{ textAlign: 'center', padding: '30px' }}>
+              <tr><td colSpan="8" class="muted" style=${{ textAlign: 'center', padding: '30px' }}>
                 ${attention === 'all'
                   ? html`Nothing in this range${includeDrafts ? '' : ' (finalized only — tick “Include drafts” to preview drafts)'}.`
                   : html`Nothing in this range needs attention — all of it is finalized and exported.`}

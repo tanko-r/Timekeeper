@@ -1,6 +1,6 @@
-import { api, downloadText } from '/js/api.js';
+import { api, downloadTimeExport } from '/js/api.js';
 import {
-  html, useState, useEffect, useMemo, useCallback, useAsync, Spinner, ErrorBox, fmtHours, fmtDateLong,
+  html, TimExportCheckbox, useState, useEffect, useMemo, useCallback, useAsync, Spinner, ErrorBox, fmtHours, fmtDateLong,
   fmtDateFull, fmtDateShort, addDays, emitToast, Confirm, Icon,
 } from '/js/ui.js';
 import { TimerGrid } from '/js/components/timergrid.js';
@@ -18,6 +18,7 @@ export function DashboardView({ settings, openEditor, refreshKey, bumpRefresh })
   const [warnGate, setWarnGate] = useState(null);
   const [closeOut, setCloseOut] = useState(false);
   const [summary, setSummary] = useState(null);
+  const [tim, setTim] = useState(false);
   const [exportGate, setExportGate] = useState(0);
   // Timestamp of the dashboard payload — the footer adds wall-clock time since
   // this moment to the (fetch-frozen) running-timer seconds.
@@ -120,7 +121,7 @@ export function DashboardView({ settings, openEditor, refreshKey, bumpRefresh })
       emitToast('No finalized entries today — finalize first (or use the Export page for drafts).');
       return;
     }
-    downloadText(`timekeeper-${d.date}.csv`, r.csv);
+    downloadTimeExport(r, d.date, d.date, tim);
     emitToast(`Exported ${r.count} ${r.count === 1 ? 'entry' : 'entries'}`);
     bumpRefresh();
   }
@@ -143,6 +144,7 @@ export function DashboardView({ settings, openEditor, refreshKey, bumpRefresh })
         onClick=${() => nav(`#/day/${addDays(d.date, 1)}`)}><${Icon} name="chevronRight" size=${16} /></button>
       <div class="spacer"></div>
       <button class="btn" onClick=${() => finalizeToday()}><${Icon} name="lock" size=${16} /> Finalize today</button>
+      <${TimExportCheckbox} checked=${tim} onChange=${setTim} />
       <button class="btn" onClick=${exportToday}><${Icon} name="export" size=${16} /> Export today</button>
     </div>
 

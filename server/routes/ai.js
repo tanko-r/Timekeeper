@@ -1,4 +1,6 @@
+import { usesLeanContext, LEAN_CONTEXT_RULE, relevantMatterContext } from '../lib/narrativeContext.js';
 import { briefPromptContext } from '../lib/matterBriefs.js';
+import { isAcceleratedQwen, localInferenceOptions } from '../lib/localInference.js';
 import { matterHistory } from '../lib/matterHistory.js';
 import { reviewedNarrative, reviewedTaskCode, reviewedFragments } from '../lib/reviewedNarrative.js';
 import { isNarrativeModel, narrativeInstructions, calibratedMessages } from '../lib/narrativeProfile.js';
@@ -107,7 +109,7 @@ Respond with ONLY this JSON, no other text:
 }
 
 export function systemPrompt(codes, custom, voice, { clauseCount = 0, model } = {}) {
-  const instructions = isNarrativeModel(model) ? narrativeInstructions(custom).replace('Return only the narrative', 'Return the requested JSON') : String(custom || '').trim() || DEFAULT_AI_INSTRUCTIONS;
+  const instructions = usesLeanContext(model) ? 'Write concise present-tense billing clauses for only the supplied tasks. Expand abbreviations without adding activities, recipients or outcomes.' : isNarrativeModel(model) ? narrativeInstructions(custom).replace('Return only the narrative', 'Return the requested JSON') : String(custom || '').trim() || DEFAULT_AI_INSTRUCTIONS;
   const contract = clauseCount >= 2 ? rewriteContract(codes, clauseCount) : formatContract(codes);
   return `${instructions}${isNarrativeModel(model) ? '' : (voice && voice.prompt) || ''}\n\n${contract}`;
 }
@@ -115,7 +117,8 @@ export function systemPrompt(codes, custom, voice, { clauseCount = 0, model } = 
 // Narrative requests receive attributable finalized history on the exact matter.
 // Use the brief to retrieve older matching work alongside recent chronology.
 // Historical pair export shares this builder with a strict earlier-date cutoff.
-export function matterAiContext(db, cmId, today, brief = '') {
+export function matterAiContext(db, cmId, today, brief = '', model) {
+  if (usesLeanContext(model)) return relevantMatterContext(db, cmId, today, brief);
   const summary = briefPromptContext(db, cmId, today, {query:brief});
   const history = matterHistory(db,cmId,{throughDate:today,brief,maxChars:summary?2300:3600}).text;
   return [summary,history].filter(Boolean).join('\n\n') || null;
@@ -163,7 +166,8 @@ export const SEED_PAIRS = [
 //     would be taught as readily as the wording he settled on.
 const FINAL = "deleted_at IS NULL AND status = 'finalized' AND narrative_ai = 0";
 
-export function buildVoiceContext(db, { cmId = null, brief = '', seedPairs = null } = {}) {
+export function buildVoiceContext(db, { cmId = null, brief = '', seedPairs = null, model } = {}) {
+  if (usesLeanContext(model)) return { prompt: LEAN_CONTEXT_RULE, turns: [] };
   if (!db) return { prompt: '', turns: [] };
 
   const own = cmId == null ? [] : db.prepare(`
@@ -295,23 +299,23 @@ export function rewriteShots(mode, overrides) {
 // /api/ai/narrate endpoint (Task 6 / spec §6 "faster AI narration").
 export function buildNarrateMessages({ model, instructions, brief, narrative, mode = 'draft', context, totalHours, voice, rewriteShotsOverride }) {
   if (isNarrativeModel(model)) return calibratedMessages({ brief, narrative, mode, context, totalHours, instructions });
-  const base = String(instructions || '').trim() || DEFAULT_AI_INSTRUCTIONS;
+  const base = usesLeanContext(model) ? 'Write concise attorney billing narratives in present tense, separated by semicolons, ending with a period. Expand abbreviations and clarify the supplied work. Preserve all stated tasks. Add at most a few words per task; never invent additional steps, issues, provisions, meetings, documents, recipients or outcomes.' : String(instructions || '').trim() || DEFAULT_AI_INSTRUCTIONS;
   const rewriting = mode === 'shorter' || mode === 'longer';
-  const voicePrompt = (voice && voice.prompt) || '';
+  const voicePrompt = usesLeanContext(model) ? LEAN_CONTEXT_RULE : (voice && voice.prompt) || '';
   // Few-shot pairs sit between the system prompt and the live request so the
   // model reads them as prior exchanges it should imitate. Rewrites get their
   // OWN demonstrations: the voice pairs are shorthand→narrative, which is the
   // wrong transformation for an input that is already finished prose.
-  const shots = rewriting ? rewriteShots(mode, rewriteShotsOverride) : ((voice && voice.turns) || []);
+  const shots = usesLeanContext(model) ? [] : rewriting ? rewriteShots(mode, rewriteShotsOverride) : ((voice && voice.turns) || []);
   // "longer" must out-shout the base instructions' brevity rule — the ask is
   // a fuller entry, so the exception is stated in the system prompt too, not
   // only in the live request (2026-08-31 audit).
-  const modeNote = mode === 'longer'
+  const modeNote = !usesLeanContext(model) && mode === 'longer'
     ? '\n\nFor this request the attorney wants a fuller entry than usual: somewhat longer than the narrative given, with each task unpacked into the concrete steps plausibly performed.'
     : '';
   const system = `${base}${voicePrompt}${modeNote}\n\nRespond with ONLY the billing narrative itself — plain text. No JSON, no quotes, no preamble, no explanations.\n\nNever include time amounts, durations, or task-billing parentheticals such as "(0.5)" — the app records time separately from the narrative text.${timeGroundingRule(totalHours)}${context ? NAME_RESOLUTION_RULE : ''}${shots.length ? FEW_SHOT_NOTE : ''}`;
   const user = rewriting
-    ? [context, REWRITE_ASK[mode](narrative)].filter(Boolean).join('\n\n')
+    ? [context, usesLeanContext(model) ? `Current work notes: ${narrative}\n${mode === 'shorter' ? 'Shorten' : 'Rewrite'} these notes at the same level of detail. Keep the same tasks and recipients. Return only the narrative.` : REWRITE_ASK[mode](narrative)].filter(Boolean).join('\n\n')
     : [context, `Work done: ${brief}`, 'Write the finished billing narrative for this work.'].filter(Boolean).join('\n\n');
   return [{ role: 'system', content: system }, ...shots, { role: 'user', content: user }];
 }
@@ -335,8 +339,8 @@ export async function refineSuggestedNarrative({ db, clock }, timerId) {
     model: cfg.model,
     instructions: cfg.systemPrompt,
     brief,
-    context: matterAiContext(db, timer.cm_id, todayLocal(clock ? clock() : new Date()), brief),
-    voice: buildVoiceContext(db, { cmId: timer.cm_id, brief: timer.name, seedPairs: cfg.seedPairs }),
+    context: matterAiContext(db, timer.cm_id, todayLocal(clock ? clock() : new Date()), brief, cfg.model),
+    voice: buildVoiceContext(db, { cmId: timer.cm_id, brief: timer.name, seedPairs: cfg.seedPairs, model: cfg.model }),
   });
   // think:false — a reasoning model (qwen3.6-35b) would otherwise spend
   // minutes on a hidden pass before answering, and nothing here reads it.
@@ -344,7 +348,7 @@ export async function refineSuggestedNarrative({ db, clock }, timerId) {
   const resp = await fetch(`${cfg.url}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model: cfg.model, stream: false, think: false, keep_alive: KEEP_ALIVE, options: { temperature: isNarrativeModel(cfg.model) ? 0.2 : 0.3 }, messages }),
+    body: JSON.stringify({ model: cfg.model, stream: false, think: false, keep_alive: KEEP_ALIVE, options: localInferenceOptions(cfg.model, { temperature: isNarrativeModel(cfg.model) ? 0.2 : 0.3 }), messages }),
     signal: AbortSignal.timeout(180_000),
   });
   if (!resp.ok) return;
@@ -389,7 +393,7 @@ export function aiRouter({ db }) {
     fetch(`${cfg.url}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: cfg.model, messages: [], keep_alive: KEEP_ALIVE }),
+      body: JSON.stringify({ model: cfg.model, messages: [], keep_alive: KEEP_ALIVE, ...(isAcceleratedQwen(cfg.model) ? { options: localInferenceOptions(cfg.model) } : {}) }),
       signal: AbortSignal.timeout(60_000),
     }).catch(() => {});
     res.status(202).end();
@@ -419,8 +423,8 @@ export function aiRouter({ db }) {
 
     const codes = db.prepare(
       'SELECT name FROM task_codes WHERE active=1 ORDER BY sort_order, id').all().map((x) => x.name);
-    const matterCtx = matterAiContext(db, b.cm_id, todayLocal(new Date()), brief);
-    const voice = buildVoiceContext(db, { cmId: b.cm_id, brief, seedPairs: cfg.seedPairs });
+    const matterCtx = matterAiContext(db, b.cm_id, todayLocal(new Date()), brief, cfg.model);
+    const voice = buildVoiceContext(db, { cmId: b.cm_id, brief, seedPairs: cfg.seedPairs, model: cfg.model });
 
     if (isNarrativeModel(cfg.model)) {
       const sourceClauses = rewriting ? clauses : brief.split(';').map(x=>x.trim()).filter(Boolean).slice(0,8);
@@ -481,7 +485,7 @@ export function aiRouter({ db }) {
           think: false,
           keep_alive: KEEP_ALIVE,
           format: 'json',
-          options: { temperature: isNarrativeModel(cfg.model) ? 0.2 : 0.3 },
+          options: localInferenceOptions(cfg.model, { temperature: isNarrativeModel(cfg.model) ? 0.2 : 0.3 }),
           messages,
         }),
         // 12B on CPU can be slow — generous timeout.
@@ -545,14 +549,14 @@ export function aiRouter({ db }) {
     if ((mode === 'shorter' || mode === 'longer') ? !narrative : !brief) {
       return res.status(400).json({ error: 'Describe the work first.' });
     }
-    const matterCtx = matterAiContext(db, b.cm_id, todayLocal(new Date()), brief || narrative);
+    const matterCtx = matterAiContext(db, b.cm_id, todayLocal(new Date()), brief || narrative, cfg.model);
     const messages = buildNarrateMessages({
       model: cfg.model,
       instructions: cfg.systemPrompt, brief, narrative, mode,
       totalHours: b.totalHours,
       context: [b.context ? String(b.context).slice(0, 2000) : null, matterCtx]
         .filter(Boolean).join('\n\n') || null,
-      voice: buildVoiceContext(db, { cmId: b.cm_id, brief: brief || narrative, seedPairs: cfg.seedPairs }),
+      voice: buildVoiceContext(db, { cmId: b.cm_id, brief: brief || narrative, seedPairs: cfg.seedPairs, model: cfg.model }),
       rewriteShotsOverride: cfg.rewriteShots,
     });
 
@@ -586,7 +590,7 @@ export function aiRouter({ db }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           model: cfg.model, stream: true, think: false, keep_alive: KEEP_ALIVE,
-          options: { temperature },
+          options: localInferenceOptions(cfg.model, { temperature }),
           messages,
         }),
         signal: AbortSignal.any([upstream.signal, AbortSignal.timeout(180_000)]),

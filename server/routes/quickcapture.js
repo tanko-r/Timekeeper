@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { localInferenceOptions } from '../lib/localInference.js';
 import { getSetting } from '../db.js';
 import { parseQuickCapture } from '../lib/quickcapture.js';
 import { containsTimeAmounts } from '../lib/timeAmounts.js';
@@ -93,7 +94,7 @@ async function llmFill(cfg, line, parsed, taskCodes) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: cfg.model, stream: false, format: 'json', options: { temperature: 0.2 },
+      model: cfg.model, stream: false, think: false, format: 'json', options: localInferenceOptions(cfg.model, { temperature: 0.2 }),
       messages,
     }),
     signal: AbortSignal.timeout(180_000),

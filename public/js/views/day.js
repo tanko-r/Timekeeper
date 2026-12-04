@@ -1,6 +1,6 @@
-import { api, downloadText } from '/js/api.js';
+import { api, downloadTimeExport } from '/js/api.js';
 import {
-  html, useState, useEffect, useCallback, useAsync, Spinner, ErrorBox, fmtHours, fmtDateLong,
+  html, TimExportCheckbox, useState, useEffect, useCallback, useAsync, Spinner, ErrorBox, fmtHours, fmtDateLong,
   fmtDateFull, addDays, todayStr, emitToast, Confirm, Icon,
 } from '/js/ui.js';
 import { rangeFor, shiftAnchor } from '/js/lib/daterange.js';
@@ -51,6 +51,7 @@ export function DayView({ date, settings, openEditor, refreshKey, bumpRefresh })
 
   const [warnGate, setWarnGate] = useState(null);
   const [summary, setSummary] = useState(null);
+  const [tim, setTim] = useState(false);
   const [exportGate, setExportGate] = useState(0);
   const [closeOut, setCloseOut] = useState(false);
 
@@ -109,7 +110,7 @@ export function DayView({ date, settings, openEditor, refreshKey, bumpRefresh })
       emitToast('No finalized entries in this range — finalize first (or use the Export page for drafts).');
       return;
     }
-    downloadText(`timekeeper-${range.from}${range.to !== range.from ? `_${range.to}` : ''}.csv`, r.csv);
+    downloadTimeExport(r, range.from, range.to, tim);
     emitToast(`Exported ${r.count} ${r.count === 1 ? 'entry' : 'entries'}`);
     bumpRefresh();
   }
@@ -149,7 +150,8 @@ export function DayView({ date, settings, openEditor, refreshKey, bumpRefresh })
       <span class="muted">${fmtHours(billable)}h billable · ${fmtHours(total)}h total</span>
       <button class="btn" title="Read the entries in view back as plain text — client, matter, hours, narrative (s)"
         onClick=${showSummary}><${Icon} name="clipboard" size=${16} /> Summary</button>
-      <button class="btn" title="Download finalized entries in view as CSV (marks them exported)"
+      <${TimExportCheckbox} checked=${tim} onChange=${setTim} />
+      <button class="btn" title="Download finalized entries in view (marks them exported)"
         onClick=${exportRange}><${Icon} name="export" size=${16} /> Export</button>
       ${mode === 'day' ? html`
         <button class="btn" onClick=${() => setCloseOut(true)}

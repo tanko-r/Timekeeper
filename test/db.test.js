@@ -45,7 +45,7 @@ test('settings defaults seeded as JSON', () => {
   assert.equal(get('backup').keep, 14);
   assert.equal(get('auth').mode, 'remote-only');
   assert.equal(get('ai').enabled, false);
-  assert.equal(get('ai').model, 'timekeeper-narrative:v3');
+  assert.equal(get('ai').model, 'lfm3:1.7b');
   assert.equal(get('tim').timekeeperId, '1001');
   db.close();
 });
@@ -129,6 +129,7 @@ test('migration v3 flips a pre-existing rounding mode to up', () => {
     ALTER TABLE matters RENAME TO cms;
     DROP TABLE clients;
   `);
+  db1.exec('DROP TABLE entry_billing_tasks');
   db1.pragma('user_version = 2');
   db1.close();
   const db2 = openDb(path);
@@ -189,6 +190,7 @@ test('migration v4 backfills clients and links matters', () => {
     ALTER TABLE matters RENAME TO cms;
     DROP TABLE clients;
   `);
+  db1.exec('DROP TABLE entry_billing_tasks');
   db1.pragma('user_version = 3');
   db1.prepare("INSERT INTO cms (cm_number, short_name, billable) VALUES ('100001-000012', 'Acme lease', 1)").run();
   db1.prepare("INSERT INTO cms (cm_number, short_name, billable) VALUES ('100001-000099', 'Acme merger', 1)").run();
@@ -271,7 +273,8 @@ test('memory-layer migration replays cleanly on a pre-upgrade db', () => {
     DROP TABLE shortcuts;
     DROP TABLE matter_people;
   `);
-  db1.pragma(`user_version = ${v - 18}`);
+  db1.exec('DROP TABLE entry_billing_tasks');
+  db1.pragma(`user_version = ${v - 19}`);
   db1.close();
   const db2 = openDb(path);
   assert.ok(db2.prepare(
@@ -374,7 +377,8 @@ test('entries-rebuild migration: cm_id nullable, data + task lines survive, held
     ALTER TABLE timers DROP COLUMN narrative_template;
   `);
   const v = db1.pragma('user_version', { simple: true });
-  db1.pragma(`user_version = ${v - 10}`);
+  db1.exec('DROP TABLE entry_billing_tasks');
+  db1.pragma(`user_version = ${v - 11}`);
   db1.close();
 
   const db2 = openDb(path);
@@ -481,7 +485,7 @@ test('placeholder-number migration loosens an existing strict db without touchin
   db1.prepare("INSERT INTO entries (date, cm_id, narrative, status, source) VALUES ('2026-12-01', 1, 'x', 'finalized', 'manual')").run();
   // fake the pre-migration shape: put back the digits-only CHECKs (the same
   // in-place schema edit the migration makes, run in reverse) and roll
-  // user_version back by one so reopening replays just this migration
+  // user_version back so reopening replays this migration and the billing task migration
   const D6 = '[0-9][0-9][0-9][0-9][0-9][0-9]';
   db1.unsafeMode(true);
   db1.transaction(() => {
@@ -504,7 +508,8 @@ test('placeholder-number migration loosens an existing strict db without touchin
   db1.unsafeMode(false);
   assert.throws(() => db1.prepare("INSERT INTO clients (client_number) VALUES ('$1')").run(), /CHECK/,
     'the faked old shape really is strict');
-  db1.pragma(`user_version = ${db1.pragma('user_version', { simple: true }) - 1}`);
+  db1.exec('DROP TABLE entry_billing_tasks');
+  db1.pragma(`user_version = ${db1.pragma('user_version', { simple: true }) - 2}`);
   db1.close();
 
   const db2 = openDb(path);

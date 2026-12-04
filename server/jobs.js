@@ -5,8 +5,10 @@ import { getSetting, setSetting } from './db.js';
 import { todayLocal } from './lib/dates.js';
 import { applyRollovers } from './routes/timers.js';
 import { rebuildMatterMemory } from './routes/entries.js';
+import { runBillingTasks } from './lib/billingTasks.js';
 
 const UNDO_WINDOW_DAYS = 7;
+const HOUR_MS = 60 * 60 * 1000;
 
 // One idempotent tick: midnight timer banking, daily backup, purges.
 // Called every 30s by startJobs and safe to call ad hoc.
@@ -80,10 +82,21 @@ function backup(db, config, today) {
 }
 
 export function startJobs(deps) {
+  const { db, clock } = deps;
+  if (!getSetting(db, 'billing_task_last_run')) setSetting(db, 'billing_task_last_run', clock().toISOString());
+  let billingTasksRunning = false;
   const tick = () => {
     try { runJobs(deps); } catch (e) { console.error('jobs tick failed:', e); }
     // The model pass is asynchronous; timer banking and HTTP stay responsive.
     void runMatterBriefJobs(deps).catch(e => console.error('matter brief job failed:', e.message));
+    const now = clock();
+    if (billingTasksRunning || now.getTime() - Date.parse(getSetting(db, 'billing_task_last_run')) < HOUR_MS) return;
+    setSetting(db, 'billing_task_last_run', now.toISOString());
+    billingTasksRunning = true;
+    void runBillingTasks(deps).then((results) => {
+      if (results.length) console.log(`Billing task classification: ${results.length} assigned`);
+    }).catch((error) => console.error('billing task job failed:', error.message))
+      .finally(() => { billingTasksRunning = false; });
   };
   tick();
   const handle = setInterval(tick, 30_000);

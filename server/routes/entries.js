@@ -8,6 +8,7 @@ import { validateEntry, canFinalize } from '../lib/validation.js';
 import { extractPeople } from '../lib/people.js';
 import { extractEntities } from '../lib/entities.js';
 import { loadEffectiveFields } from './customfields.js';
+import { readBillingTask } from '../lib/billingTasks.js';
 
 const ENTRY_COLS = `id, date, cm_id, narrative, billable, status, total_override,
   source, ack_validation, ever_finalized, exported_at, finalized_at, deleted_at,
@@ -46,6 +47,7 @@ export function enrich(db, row) {
     custom_fields: customFields, custom_values: customValues,
     narrative_auto: substantiveCount(tasks) >= 2 && !row.narrative_manual,
   };
+  if (cm) Object.assign(entry, readBillingTask(db, entry));
   entry.validation = validateEntry(entry, getSetting(db, 'validation'));
   return entry;
 }
@@ -646,7 +648,7 @@ export function finalizeDayRouter({ db, clock }) {
 }
 
 // Audit trail for entries that have ever been finalized: record what changed.
-function recordAudit(db, beforeRow, patch, nowIso) {
+export function recordAudit(db, beforeRow, patch, nowIso) {
   if (!beforeRow.ever_finalized) return;
   const after = db.prepare(`SELECT ${ENTRY_COLS} FROM entries WHERE id=?`).get(beforeRow.id);
   const changes = {};

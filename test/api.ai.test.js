@@ -604,3 +604,21 @@ test('ai narrate/expand return the exact Ollama request for audit', async () => 
     assert.deepEqual(r.body.debug.messages, stub.state.lastChat.messages);
   } finally { await t.close(); await stub.close(); }
 });
+
+test('Qwen warm and generation share a 16K allocation without changing the output budget', async () => {
+  const stub = await startStubOllama(GOOD_CHAT);
+  const t = await startTestServer();
+  try {
+    for (const [model, batch] of [['qwen3.6-35b:latest', 512], ['qwen3.8:27b-ud-iq1m', 64]]) {
+      setSetting(t.db, 'ai', { enabled: true, model, url: stub.url });
+      await t.fetchJson('POST', '/api/ai/warm');
+      for (let i = 0; i < 40 && stub.state.lastChat?.model !== model; i++) await new Promise(r => setTimeout(r, 25));
+      assert.equal(stub.state.lastChat.options?.num_ctx, 16384);
+      assert.equal(stub.state.lastChat.options?.num_batch, batch);
+      await t.fetchJson('POST', '/api/ai/expand', { brief: 'review lease; draft amendment', totalHours: 1 });
+      assert.equal(stub.state.lastChat.options.num_ctx, 16384);
+      assert.equal(stub.state.lastChat.options.num_batch, batch);
+      assert.equal(stub.state.lastChat.options.num_predict, undefined);
+    }
+  } finally { await t.close(); await stub.close(); }
+});

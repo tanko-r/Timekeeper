@@ -21,6 +21,7 @@ import { backupRouter } from './routes/backup.js';
 import { aiRouter } from './routes/ai.js';
 import { feedbackRouter } from './routes/feedback.js';
 import { agentRouter } from './routes/agent.js';
+import { dotRouter } from './routes/dot.js';
 
 // App factory. deps = { db, config, clock } — clock injectable for tests.
 export function createApp(deps) {
@@ -35,6 +36,9 @@ export function createApp(deps) {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api', originCheck(deps.config));
   app.use('/api/auth', authRouter(deps));
+  // Scoped bearer auth for ChatGPT Dot, independent of browser sessions.
+  // Mount before the normal browser auth guard; dotRouter authenticates itself.
+  app.use('/api/dot', dotRouter(deps));
   app.use('/api', authGuard(deps));
   app.use('/api/cms', cmsRouter(deps));
   app.use('/api/clients', clientsRouter(deps));

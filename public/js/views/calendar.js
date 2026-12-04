@@ -1,6 +1,6 @@
-import { api, downloadText } from '/js/api.js';
+import { api, downloadTimeExport } from '/js/api.js';
 import {
-  html, useState, useAsync, Spinner, ErrorBox, fmtHours, fmtDateLong, addDays, todayStr, emitToast, Icon,
+  html, TimExportCheckbox, useState, useAsync, Spinner, ErrorBox, fmtHours, fmtDateLong, addDays, todayStr, emitToast, Icon,
 } from '/js/ui.js';
 import { rangeFor } from '/js/lib/daterange.js';
 import { pipelineByDay, sumPipeline } from '/js/lib/pipeline.js';
@@ -47,6 +47,7 @@ function weekFor(dateStr, weekStart = 0) {
 // still opens the dedicated day view. Day/Week/Month/Range scopes anchor on
 // the selected day, and Export downloads whatever range is shown.
 function SelectedPanel({ selected, settings, openEditor, refreshKey, bumpRefresh, onClose }) {
+  const [tim, setTim] = useState(false);
   const [mode, setMode] = useState('day'); // day | week | month | range
   const [customFrom, setCustomFrom] = useState(selected);
   const [customTo, setCustomTo] = useState(selected);
@@ -78,7 +79,7 @@ function SelectedPanel({ selected, settings, openEditor, refreshKey, bumpRefresh
       emitToast('No finalized entries in this range — finalize first (or use the Export page for drafts).');
       return;
     }
-    downloadText(`timekeeper-${range.from}${range.to !== range.from ? `_${range.to}` : ''}.csv`, r.csv);
+    downloadTimeExport(r, range.from, range.to, tim);
     emitToast(`Exported ${r.count} ${r.count === 1 ? 'entry' : 'entries'}`);
     bumpRefresh();
   }
@@ -103,7 +104,8 @@ function SelectedPanel({ selected, settings, openEditor, refreshKey, bumpRefresh
             <input type="date" value=${customTo} onChange=${(e) => setCustomTo(e.target.value)} />
           </span>` : null}
         <div class="spacer" style=${{ flex: 1 }}></div>
-        <button class="btn btn-sm" title="Download finalized entries in view as CSV (marks them exported)"
+        <${TimExportCheckbox} checked=${tim} onChange=${setTim} />
+        <button class="btn btn-sm" title="Download finalized entries in view (marks them exported)"
           onClick=${exportRange}><${Icon} name="export" size=${15} /> Export</button>
         <button class="btn btn-sm" title="Open the full day view (also: double-click the day)"
           onClick=${() => nav(`#/day/${selected}`)}><${Icon} name="calendar" size=${15} /> Open day</button>

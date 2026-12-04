@@ -423,6 +423,7 @@ export function EntryList({
                 <button class="btn btn-sm" title="Assign a client/matter — required before this entry can finalize or export"
                   onClick=${() => openEditor({ id: e.id })}>Assign matter</button>`}
               <${BillableBadge} billable=${e.billable} />
+              ${e.billing_task_code ? html`<span class="chip mono" title="Billing task assigned by LFM3">${e.billing_task_code}</span>` : null}
               <${StatusChip} entry=${e} />
               ${e.exported_at ? html`<span class="chip chip-exported" title=${'Exported ' + fmtStamp(e.exported_at)}>
                 <${Icon} name="export" size=${12} /> exported</span>` : null}

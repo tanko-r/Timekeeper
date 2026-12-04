@@ -1,4 +1,5 @@
 import {calibratedMessages} from './narrativeProfile.js';
+import {localInferenceOptions} from './localInference.js';
 import {activityIssues} from './narrativeActivities.js';
 import {containsTimeAmounts} from './timeAmounts.js';
 export async function reviewedNarrative(cfg,args,signal) {
@@ -6,7 +7,7 @@ export async function reviewedNarrative(cfg,args,signal) {
   for(let attempt=0;attempt<2;attempt++){
     const messages=calibratedMessages({...args,instructions:cfg.systemPrompt,...(attempt?{mode:'regenerate',brief:source,narrative:source}:{})});
     const temperature=attempt?0:0.2;
-    const response=await fetch(`${cfg.url}/api/chat`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:cfg.model,messages,stream:false,think:false,keep_alive:'10m',options:{temperature}}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180_000)]):AbortSignal.timeout(180_000)});
+    const response=await fetch(`${cfg.url}/api/chat`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:cfg.model,messages,stream:false,think:false,keep_alive:'10m',options:localInferenceOptions(cfg.model,{temperature})}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180_000)]):AbortSignal.timeout(180_000)});
     if(!response.ok)throw Error(`ollama returned ${response.status}`);
     const data=await response.json();
     const candidate=String(data.message?.content||'').trim().replace(/^Compose (?:a )?call\b/i,'Conduct call');

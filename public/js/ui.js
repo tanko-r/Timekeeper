@@ -278,3 +278,12 @@ export function ValidationFlags({ findings }) {
         </span>`)}
     </span>`;
 }
+
+export function TimExportCheckbox({ checked, onChange, disabled = false }) {
+  return html`
+    <label class="checkbox-row" title="Download as .TIM instead of CSV">
+      <input type="checkbox" checked=${checked} disabled=${disabled}
+        onChange=${(event) => onChange(event.target.checked)} />
+      .TIM
+    </label>`;
+}

@@ -43,7 +43,9 @@ export function buildExport(db, { from, to, includeDrafts = false, attention = n
   // stable layout; blank where a field doesn't apply to that entry's matter.
   const fieldNames = [...new Set(entries.flatMap((e) => (e.custom_fields || []).map((f) => f.name)))]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  const hasBillingTasks = entries.some((e) => e.billing_task_code);
   const header = [...CSV_HEADER, ...fieldNames.map((n) => `field:${n}`)];
+  if (hasBillingTasks) header.push('billing_task_code');
 
   const csvRows = [];
   for (const e of entries) {
@@ -63,6 +65,7 @@ export function buildExport(db, { from, to, includeDrafts = false, attention = n
         t.task_code, Number(t.duration) || 0,
         e.narrative, Number(e.total) || 0, e.id,
         ...custom,
+        ...(hasBillingTasks ? [e.billing_task_code || ''] : []),
       ]);
     }
   }
@@ -104,7 +107,7 @@ export function exportRouter({ db, clock }) {
       db.transaction(() => result.entry_ids.forEach((id) => upd.run(stamp, id)))();
     }
     const { entries, exportable, ...out } = result;
-    out.tim = formatTimEntries(exportable, getSetting(db, 'tim') || {}, { now: clock().toISOString() });
+    out.tim = formatTimEntries(exportable);
     res.json(out);
   });
 

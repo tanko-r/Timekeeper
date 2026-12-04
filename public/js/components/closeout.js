@@ -1,6 +1,6 @@
-import { api, downloadText } from '/js/api.js';
+import { api, downloadTimeExport } from '/js/api.js';
 import {
-  html, useState, useEffect, useRef, useMemo, useCallback, createPortal,
+  html, TimExportCheckbox, useState, useEffect, useRef, useMemo, useCallback, createPortal,
   fmtHours, fmtDateLong, todayStr, emitToast, Icon, Spinner, ValidationList,
 } from '/js/ui.js';
 import { GhostInput, useMatterSuggestions, useMatterEntities } from '/js/components/ghosttext.js';
@@ -40,6 +40,7 @@ export function CloseOut({ date: forDate, onClose, openEditor }) {
   const [warnInfo, setWarnInfo] = useState(null); // { warnOnly, hard, newDrafts? }
   const [closedInfo, setClosedInfo] = useState(null); // { total, stillBlocked }
   const [blockedInfo, setBlockedInfo] = useState(null); // { n }
+  const [tim, setTim] = useState(false);
   const [busy, setBusy] = useState(false);
   const changedRef = useRef(false); // anything saved/finalized/exported/edited
   const prevIdxRef = useRef(-1);
@@ -204,7 +205,7 @@ export function CloseOut({ date: forDate, onClose, openEditor }) {
       setPhase('blocked');
       return;
     }
-    downloadText(`timekeeper-${date}.csv`, r.csv);
+    downloadTimeExport(r, date, date, tim);
     const fresh = await loadDay(forDate);
     setClosedInfo({ total: fresh.total, stillBlocked });
     setPhase('closed');
@@ -303,6 +304,7 @@ export function CloseOut({ date: forDate, onClose, openEditor }) {
       <div class="closeout-card">
         <p>${accepted} draft${accepted === 1 ? '' : 's'} narrated · ${skipped} skipped</p>
         <div class="row-end">
+          <${TimExportCheckbox} checked=${tim} onChange=${setTim} disabled=${busy} />
           <button class="btn btn-primary" disabled=${busy} onClick=${() => finalizeAndExport(false)}>
             <${Icon} name="lock" size=${16} /> Finalize & export
           </button>
@@ -334,6 +336,7 @@ export function CloseOut({ date: forDate, onClose, openEditor }) {
               </div>
             </div>` : html`
             <div class="row-end">
+              <${TimExportCheckbox} checked=${tim} onChange=${setTim} disabled=${busy} />
               <button class="btn btn-primary" disabled=${busy} onClick=${() => finalizeAndExport(true)}>
                 Accept warnings & finalize
               </button>

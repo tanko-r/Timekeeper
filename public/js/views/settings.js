@@ -3,6 +3,7 @@ import { api } from '/js/api.js';
 import { html, useState, useEffect, Field, emitToast } from '/js/ui.js';
 import { useShortcuts, refreshShortcuts } from '/js/components/shortcuts.js';
 import { CmPicker } from '/js/components/cmpicker.js';
+import { AI_MODELS } from '/js/lib/aimodels.js';
 
 // Category pages (2026-07-15 feedback): the sidebar's Settings entry expands
 // into these; each page renders one or two of the existing cards. Exported
@@ -27,7 +28,7 @@ export function SettingsView({ page, settings, reloadSettings, authState, reload
       html`<${SeedPairsCard} key="seedpairs" settings=${settings} reloadSettings=${reloadSettings} />`,
       html`<${RewriteShotsCard} key="rewriteshots" settings=${settings} reloadSettings=${reloadSettings} />`,
     ],
-    export: [html`<${TimCard} key="tim" settings=${settings} reloadSettings=${reloadSettings} />`],
+    export: [html`<${TimCard} key="tim" />`],
     codes: [html`<${TaskCodesCard} key="codes" />`, html`<${ShortcutsCard} key="shortcuts" />`],
     dictionary: [html`<${DictionaryCard} key="dictionary" />`],
     validation: [html`<${ValidationCard} key="validation" settings=${settings} reloadSettings=${reloadSettings} />`],
@@ -58,14 +59,6 @@ function AiCard({ settings, reloadSettings }) {
     await save({ ai: { systemPrompt: store } }, reloadSettings);
   }
 
-  // David's picks float to the top of the model list. qwen3.6-35b is a
-  // reasoning model; every generating call sends Ollama `think: false`, so it
-  // answers straight away instead of thinking first (server/routes/ai.js).
-  const preferred = ['qwen3.6-35b:latest', 'gemma4:12b', 'llama3.1:8b'];
-  const models = status
-    ? [...new Set([...preferred.filter((m) => status.models.includes(m)), ...status.models])]
-    : preferred;
-
   return html`
     <div class="card">
       <h2>AI narrative assist</h2>
@@ -88,7 +81,7 @@ function AiCard({ settings, reloadSettings }) {
         <${SettingRow} label="Model">
           <select value=${cfg.model}
             onChange=${(e) => save({ ai: { model: e.target.value } }, reloadSettings)}>
-            ${models.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
+            ${AI_MODELS.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>
         <//>
         <${SettingRow} label="Ollama URL">
@@ -218,25 +211,13 @@ function RewriteModeSection({ mode, saved, defaults, rewriteShots, reloadSetting
     </div>`;
 }
 
-function TimCard({ settings, reloadSettings }) {
-  const cfg = settings.tim || {};
-  const field = (key, label, hint) => html`
-    <${SettingRow} label=${label} hint=${hint}>
-      <input type="text" defaultValue=${cfg[key] || ''}
-        onBlur=${(e) => save({ tim: { [key]: e.target.value.trim() } }, reloadSettings)} />
-    <//>`;
+function TimCard() {
   return html`
     <div class="card">
       <h2>.TIM export (DTE Axiom / TimeSaver)</h2>
       <p class="muted small">
-        The Export page can generate a .TIM import file alongside the CSV, using these
-        firm constants on every line.
+        Select the .TIM checkbox beside an Export button to download a TimeSaver import file.
       </p>
-      <div class="setting-rows">
-        ${field('email', 'Timekeeper email', 'lmb / op fields')}
-        ${field('timekeeperId', 'Timekeeper ID', 'tk field')}
-        ${field('u2', 'U2 code', '')}
-      </div>
     </div>`;
 }
 
