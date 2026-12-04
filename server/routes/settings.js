@@ -6,6 +6,7 @@ import { getSetting, setSetting } from '../db.js';
 const KEYS = [
   'validation', 'rounding', 'targets', 'idleNudgeHours',
   'backup', 'theme', 'ai', 'matterBriefs', 'tim', 'import', 'pip', 'calendar',
+  'ui',
 ];
 
 export function allSettings(db) {
