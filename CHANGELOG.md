@@ -8,6 +8,10 @@ authoritative record of what actually happened on the last run.
 
 Newest entries first.
 
+## 2026-12-13
+
+- A timer that ran overnight now accepts a stop time from yesterday, even after you stop the timer in the morning. The app removes the extra hours from yesterday's entry and from today's entry. Before, the app showed "The stop time must be today."
+
 ## 2026-12-01
 
 - The **Pending** matter now uses **$1** as its client number and its matter number (CM `$1-$1`, was `111111-111111`). The app now accepts `$1` as a stand-in for either half of a CM number, so Pending entries still finalize and export. In the .TIM export, the client field shows `$1`.

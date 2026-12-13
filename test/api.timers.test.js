@@ -1446,3 +1446,28 @@ test('adjust: a timer left on overnight can be stopped back in yesterday evening
       'today\'s overnight entry is gone or zero');
     assert.equal(today.reduce((s, e) => s + e.total, 0), 0);
   }));
+
+test('adjust: an overnight timer already stopped this morning can be moved back to yesterday', () =>
+  withServer('2026-07-06T21:00:00-07:00', async (t, cm, clock) => {
+    const timer = (await t.fetchJson('POST', '/api/timers', { name: 'Acme', cm_id: cm.id })).body;
+    await t.fetchJson('POST', `/api/timers/${timer.id}/start`);
+    clock.set('2026-07-07T08:00:00-07:00'); // forgot overnight
+    await t.fetchJson('POST', `/api/timers/${timer.id}/stop`);
+    const yday = (await t.fetchJson('GET', '/api/entries?date=2026-07-06')).body;
+
+    // a correction that stays after midnight must not lose the link to yesterday
+    const first = await t.fetchJson('POST', `/api/timers/${timer.id}/adjust`,
+      { stop: '2026-07-07T07:00:00-07:00' });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const info = (await t.fetchJson('GET', `/api/timers/for-entry/${yday[0].id}`)).body;
+    assert.equal(info?.canEditStop, true, 'yesterday’s entry also shows the run');
+
+    const res = await t.fetchJson('POST', `/api/timers/${timer.id}/adjust`,
+      { stop: '2026-07-06T22:00:00-07:00' });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.timer.elapsed_seconds, 0);
+    const y2 = (await t.fetchJson('GET', '/api/entries?date=2026-07-06')).body;
+    assert.equal(y2[0].total, 1, 'yesterday keeps only 21:00–22:00');
+    const today = (await t.fetchJson('GET', '/api/entries?date=2026-07-07')).body;
+    assert.equal(today.reduce((s, e) => s + e.total, 0), 0);
+  }));

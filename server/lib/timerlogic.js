@@ -34,7 +34,8 @@ export function rollover(timer, todayStr) {
 //   prevMidnightMs  start of yesterday (local)
 //
 // A run left going through midnight began yesterday. Its start is read-only,
-// but its stop may be moved back into yesterday: `rewindSeconds` is how much
+// but its stop may be moved back into yesterday — while it is still running,
+// or after it was stopped today: `rewindSeconds` is how much
 // of the time already banked to yesterday's entry has to be taken back.
 export function adjustRun(timer, req, { nowMs, midnightMs, prevMidnightMs }) {
   const { startMs, stopMs } = req;
@@ -97,11 +98,25 @@ export function adjustRun(timer, req, { nowMs, midnightMs, prevMidnightMs }) {
   }
   const newStop = stopMs ?? oldStop;
   const newStart = startMs ?? oldStart;
-  if (newStop < midnightMs) return { error: 'The stop time must be today.' };
+  const overnight = oldStart != null && oldStart < midnightMs;
+  if (newStop < midnightMs && !overnight) return { error: 'The stop time must be today.' };
   if (newStart != null && newStop < newStart) {
     return { error: startMs != null && stopMs == null
       ? 'The start time must be before the stop time.'
       : 'The stop time must be after the start time.' };
+  }
+  if (newStop < midnightMs) {
+    // all of today's time came from this run, so today goes to zero
+    if (newStop < prevMidnightMs) {
+      return { error: 'This run is more than a day old. Fix the earlier day’s entry by hand.' };
+    }
+    return {
+      running: 0, accumulatedSeconds: 0,
+      rewindSeconds: Math.round((midnightMs - newStop) / 1000),
+      lastStartedAt: null,
+      lastRunStartedAt: new Date(oldStart).toISOString(),
+      lastStoppedAt: new Date(newStop).toISOString(),
+    };
   }
   const newAcc = acc + Math.round((newStop - oldStop) / 1000)
     + (startMs != null ? Math.round((oldStart - startMs) / 1000) : 0);

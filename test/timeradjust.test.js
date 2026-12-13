@@ -130,3 +130,28 @@ test('overnight run: cannot stop before the run began, or before yesterday', () 
 test('needs at least one of start or stop', () => {
   assert.match(adj(running(), {}).error, /start or stop/i);
 });
+
+const overnightStopped = (over = {}) => stopped({
+  accumulated_seconds: 8 * 3600,
+  last_run_started_at: iso(at(-3)), last_stopped_at: iso(at(8)), ...over,
+});
+
+test('stopped overnight run: stop moved back before midnight rewinds yesterday', () => {
+  const r = adj(overnightStopped(), { stopMs: at(-2) });
+  assert.equal(r.error, undefined);
+  assert.equal(r.running, 0);
+  assert.equal(r.accumulatedSeconds, 0);
+  assert.equal(r.rewindSeconds, 2 * 3600);
+  assert.equal(r.lastStoppedAt, iso(at(-2)));
+  assert.equal(r.lastRunStartedAt, iso(at(-3)));
+});
+
+test('stopped overnight run: cannot stop before the run began, or before yesterday', () => {
+  assert.match(adj(overnightStopped(), { stopMs: at(-4) }).error, /after the start/);
+  const old = overnightStopped({ last_run_started_at: iso(PM - 3600_000) });
+  assert.match(adj(old, { stopMs: PM - 1800_000 }).error, /more than a day/i);
+});
+
+test('stopped run that began today: stop still cannot move to yesterday', () => {
+  assert.match(adj(stopped(), { stopMs: at(-1) }).error, /must be today/);
+});

@@ -146,7 +146,8 @@ export function applyRollovers(db, clock) {
     // to is preserved as-is (David, 2026-07-10) — it only banks and unlinks.
     // run_prev_entry_id remembers where the pre-midnight part of a run that
     // is still going was banked, so its stop time can be moved back into
-    // yesterday later (POST /:id/adjust).
+    // yesterday later (POST /:id/adjust). Stopping keeps it; a new run, a
+    // hand-set total, or the next midnight clears it.
     db.prepare(
       'UPDATE timers SET accumulated_seconds=0, last_started_at=?, last_reset_date=?, linked_entry_id=NULL, run_prev_entry_id=? WHERE id=?'
     ).run(timer.running ? r.restartIso : null, today,
@@ -428,7 +429,7 @@ export function timersRouter({ db, clock }) {
     }
 
     const seconds = elapsedSeconds(timer, clock().getTime());
-    db.prepare('UPDATE timers SET running=0, accumulated_seconds=?, last_started_at=NULL, last_stopped_at=?, run_prev_entry_id=NULL WHERE id=?')
+    db.prepare('UPDATE timers SET running=0, accumulated_seconds=?, last_started_at=NULL, last_stopped_at=? WHERE id=?')
       .run(seconds, now(), timer.id);
 
     // No matter yet? Doesn't matter (2026-07-13): the time files into the
@@ -604,13 +605,12 @@ export function timersRouter({ db, clock }) {
   }
 
   // The timer behind an entry — linked to it, or (for a run left going
-  // through midnight) the one still running whose pre-midnight time was
-  // banked into it.
+  // through midnight) the one whose pre-midnight time was banked into it.
   r.get('/for-entry/:entryId', (req, res) => {
     applyRollovers(db, clock);
     const id = Number(req.params.entryId);
     const timer = id ? db.prepare(
-      `SELECT ${TIMER_COLS} FROM timers WHERE linked_entry_id=? OR (running=1 AND run_prev_entry_id=?)
+      `SELECT ${TIMER_COLS} FROM timers WHERE linked_entry_id=? OR run_prev_entry_id=?
        ORDER BY (linked_entry_id=?) DESC LIMIT 1`).get(id, id, id) : null;
     // 200 + null (not 404): most entries have no timer, and the browser logs
     // every 404 as a console error
@@ -669,7 +669,7 @@ export function timersRouter({ db, clock }) {
       db.prepare(`UPDATE timers SET running=?, accumulated_seconds=?, last_started_at=?,
         last_run_started_at=?, last_stopped_at=?, run_prev_entry_id=? WHERE id=?`)
         .run(out.running, out.accumulatedSeconds, out.lastStartedAt, out.lastRunStartedAt,
-          out.lastStoppedAt, out.running ? timer.run_prev_entry_id : null, timer.id);
+          out.lastStoppedAt, out.rewindSeconds > 0 ? null : timer.run_prev_entry_id, timer.id);
     })();
 
     const fresh = getTimer.get(timer.id);
